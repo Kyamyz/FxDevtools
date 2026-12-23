@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">FX DevTools</string>
+    <string name="url_hint">Search or enter website address</string>
+</resources>
