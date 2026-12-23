@@ -190,7 +190,7 @@ private fun FXBrowserApp() {
                 }
 
                 AndroidView(
-                    modifier = Modifier.weight(if (toolsOpen) 0.58f else 1f).fillMaxWidth(),
+                    modifier = Modifier.weight(if (toolsOpen) 0.54f else 1f).fillMaxWidth(),
                     factory = { ctx ->
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
@@ -252,17 +252,17 @@ private fun FXBrowserApp() {
                             selectedTool = tab
                             if (tab == "Elements") {
                                 webView?.evaluateJavascript(
-                                    "JSON.stringify({title:document.title,htmlElements:document.getElementsByTagName('*').length,bodyTextLength:(document.body?.innerText||'').length,links:document.links.length,images:document.images.length,forms:document.forms.length})"
+                                    "JSON.stringify(Array.from(document.querySelectorAll('body *')).slice(0,80).map((e)=>({tag:e.tagName.toLowerCase(),id:e.id||'',className:typeof e.className==='string'?e.className.slice(0,90):'',text:(e.innerText||e.textContent||'').trim().replace(/\\s+/g,' ').slice(0,90)})))"
                                 ) { value -> addEvent("elements", value ?: "No DOM data") }
                             }
                             if (tab == "Info") {
                                 webView?.evaluateJavascript(
-                                    "JSON.stringify({title:document.title,url:location.origin+location.pathname,readyState:document.readyState,viewport:innerWidth+'x'+innerHeight,language:document.documentElement.lang})"
+                                    "JSON.stringify({title:document.title,url:location.href.split('?')[0].split('#')[0],readyState:document.readyState,viewport:innerWidth+' × '+innerHeight,screen:screen.width+' × '+screen.height,language:document.documentElement.lang||'not set',charset:document.characterSet,images:document.images.length,links:document.links.length,scripts:document.scripts.length})"
                                 ) { value -> addEvent("info", value ?: "No page info") }
                             }
                         },
                         onClear = { events.clear() },
-                        modifier = Modifier.weight(0.42f).fillMaxWidth()
+                        modifier = Modifier.weight(0.46f).fillMaxWidth()
                     )
                 }
             }
@@ -285,53 +285,99 @@ private fun DevToolsPanel(
         "Info" -> events.filter { it.type == "info" || it.type == "system" }
         else -> events.filter { it.type.startsWith("console") || it.type == "system" }
     }
-
-    Column(modifier.background(Color(0xFF111116)).padding(top = 6.dp)) {
+    Column(modifier.background(Color(0xFF0D0D12)).padding(top = 5.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("FX DEVTOOLS", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Column {
+                Text("FX DEVTOOLS", color = Color(0xFFA78BFA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("$selected · ${filtered.size} entries", color = Color(0xFF71717A), fontSize = 9.sp)
+            }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onClear) { Text("CLEAR", color = Color.LightGray, fontSize = 10.sp) }
+            TextButton(onClick = onClear) {
+                Text("CLEAR", color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
             tabs.forEach { tab ->
-                TextButton(
-                    onClick = { onSelect(tab) },
-                    modifier = Modifier.weight(1f),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 0.dp)
+                val count = when (tab) {
+                    "Network" -> events.count { it.type == "network" }
+                    "Elements" -> events.count { it.type == "elements" }
+                    "Info" -> events.count { it.type == "info" || it.type == "system" }
+                    else -> events.count { it.type.startsWith("console") || it.type == "system" }
+                }
+                val active = selected == tab
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .background(if (active) Color(0xFF282238) else Color(0xFF17171D), RoundedCornerShape(8.dp))
+                        .padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        tab,
-                        color = if (selected == tab) Color(0xFFA78BFA) else Color(0xFF9CA3AF),
-                        fontSize = 10.sp,
-                        fontWeight = if (selected == tab) FontWeight.Bold else FontWeight.Normal
-                    )
+                    TextButton(
+                        onClick = { onSelect(tab) },
+                        modifier = Modifier.height(22.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 0.dp)
+                    ) {
+                        Text(tab, color = if (active) Color(0xFFC4B5FD) else Color(0xFFA1A1AA),
+                            fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                    }
+                    Text(count.toString(), color = if (active) Color(0xFFA78BFA) else Color(0xFF71717A), fontSize = 9.sp)
                 }
             }
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (filtered.isEmpty()) {
                 item {
-                    Text("No events yet. Browse a page to collect inspector data.", color = Color(0xFF9CA3AF), fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            when (selected) {
+                                "Network" -> "No network activity captured"
+                                "Elements" -> "Open Elements to inspect the current page"
+                                "Info" -> "Page information will appear here"
+                                else -> "Console is clear"
+                            },
+                            color = Color(0xFF71717A), fontSize = 11.sp
+                        )
+                        Text("Browse or reload a page to collect data", color = Color(0xFF52525B), fontSize = 9.sp)
+                    }
                 }
             }
             items(filtered) { event ->
+                val isError = event.type.contains("error")
+                val isWarning = event.type.contains("warn")
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B23)),
-                    shape = RoundedCornerShape(10.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isError) Color(0xFF2A171B) else Color(0xFF191920)
+                    ),
+                    shape = RoundedCornerShape(9.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(9.dp)) {
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(event.type.uppercase(), color = Color(0xFFA78BFA), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                event.type.uppercase(),
+                                color = when {
+                                    isError -> Color(0xFFFCA5A5)
+                                    isWarning -> Color(0xFFFCD34D)
+                                    event.type == "network" -> Color(0xFF93C5FD)
+                                    else -> Color(0xFFC4B5FD)
+                                },
+                                fontSize = 9.sp, fontWeight = FontWeight.Bold
+                            )
                             Spacer(Modifier.weight(1f))
                             Text(event.time, color = Color(0xFF71717A), fontSize = 9.sp)
                         }
+                        Spacer(Modifier.height(4.dp))
                         Text(event.message, color = Color(0xFFE4E4E7), fontSize = 11.sp, lineHeight = 15.sp)
                     }
                 }
