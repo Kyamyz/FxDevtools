@@ -16,9 +16,7 @@ android {
     }
 
     buildTypes {
-        release {
-            minifyEnabled false
-        }
+        release { minifyEnabled false }
         debug {
             applicationIdSuffix '.debug'
             versionNameSuffix '-debug'
@@ -30,26 +28,16 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = '17'
-    }
-    buildFeatures {
-        compose true
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion '1.5.14'
-    }
+    kotlinOptions { jvmTarget = '17' }
+    buildFeatures { compose true }
+    composeOptions { kotlinCompilerExtensionVersion '1.5.14' }
     packaging {
-        resources {
-            excludes += '/META-INF/{AL2.0,LGPL2.1}'
-        }
+        resources { excludes += '/META-INF/{AL2.0,LGPL2.1}' }
     }
 }
 
-// Optional build-time launcher icon.
-// Put a transparent PNG at branding/icon.png. If absent, use the built-in vector.
+// Optional build-time launcher icon. Place a PNG at branding/icon.png.
 tasks.register('prepareLauncherIcon') {
-    inputs.files(layout.projectDirectory.file('../branding/icon.png'))
     outputs.files(
         layout.projectDirectory.file('src/main/res/drawable-nodpi/ic_launcher_custom.png'),
         layout.projectDirectory.file('src/main/res/drawable/ic_launcher_custom.xml')
@@ -58,17 +46,20 @@ tasks.register('prepareLauncherIcon') {
         def source = layout.projectDirectory.file('../branding/icon.png').asFile
         def pngTarget = layout.projectDirectory.file('src/main/res/drawable-nodpi/ic_launcher_custom.png').asFile
         def xmlTarget = layout.projectDirectory.file('src/main/res/drawable/ic_launcher_custom.xml').asFile
+
         if (source.exists()) {
-            if (!source.isFile() || source.length() == 0) {
-                throw new GradleException('branding/icon.png must be a non-empty PNG file')
+            byte[] bytes = source.bytes
+            if (bytes.length < 8) {
+                throw new GradleException('branding/icon.png is too small to be a PNG')
             }
-            def header = source.bytes.take(8) as byte[]
-            def validPng = header.length == 8 &&
-                header[0] == (byte)0x89 && header[1] == 0x50 &&
-                header[2] == 0x4E && header[3] == 0x47
-            if (!validPng) throw new GradleException('branding/icon.png is not a valid PNG')
+            byte[] signature = new byte[8]
+            System.arraycopy(bytes, 0, signature, 0, 8)
+            byte[] expected = [(byte)0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] as byte[]
+            if (!java.util.Arrays.equals(signature, expected)) {
+                throw new GradleException('branding/icon.png is not a valid PNG')
+            }
             pngTarget.parentFile.mkdirs()
-            pngTarget.bytes = source.bytes
+            pngTarget.bytes = bytes
             xmlTarget.delete()
             logger.lifecycle('Using custom launcher icon: branding/icon.png')
         } else {
