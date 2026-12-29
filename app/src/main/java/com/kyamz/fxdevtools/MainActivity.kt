@@ -3,6 +3,7 @@ package com.kyamz.fxdevtools
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Bundle
+import android.net.Uri
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -12,6 +13,8 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
+import org.json.JSONArray
 
 private data class DevEvent(
     val type: String,
@@ -82,9 +86,12 @@ private class FXDevToolsBridge(
 ) {
     @JavascriptInterface
     fun post(type: String, message: String) {
-        activity.runOnUiThread {
-            onEvent(type.take(32), message.take(1200))
-        }
+        activity.runOnUiThread { onEvent(type.take(32), message.take(1200)) }
+    }
+
+    @JavascriptInterface
+    fun network(payload: String) {
+        activity.runOnUiThread { onEvent("network", payload.take(180000)) }
     }
 }
 
@@ -101,10 +108,26 @@ private fun FXBrowserApp() {
     var toolsOpen by remember { mutableStateOf(false) }
     var selectedTool by remember { mutableStateOf("Console") }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var pendingExport by remember { mutableStateOf("") }
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                    it.write(pendingExport)
+                } ?: throw IllegalStateException("Unable to open selected destination")
+                addEvent("system", "Network JSON exported successfully")
+            } catch (error: Exception) {
+                addEvent("console:error", "Export failed: " + error.message)
+            }
+        }
+        pendingExport = ""
+    }
 
     val addEvent: (String, String) -> Unit = { type, message ->
         events.add(0, DevEvent(type, message))
-        while (events.size > 300) events.removeAt(events.lastIndex)
+        while (events.size > 5000) events.removeAt(events.lastIndex)
     }
 
     fun navigate(raw: String) {
@@ -261,7 +284,28 @@ private fun FXBrowserApp() {
                                 ) { value -> addEvent("info", value ?: "No page info") }
                             }
                         },
-                        onClear = { events.clear() },
+                        onClear = {
+                            if (selectedTool == "Network") events.removeAll { it.type == "network" }
+                            else events.clear()
+                        },
+                        onExport = {
+                            val networkEvents = events.filter { it.type == "network" }
+                            val root = JSONObject()
+                            root.put("app", "FX DevTools")
+                            root.put("type", "network-export")
+                            root.put("exportedAt", java.time.Instant.now().toString())
+                            root.put("page", pageUrl)
+                            val requests = JSONArray()
+                            networkEvents.forEach { event ->
+                                try { requests.put(JSONObject(event.message)) }
+                                catch (_: Exception) { requests.put(JSONObject().put("raw", event.message)) }
+                            }
+                            root.put("totalRequests", requests.length())
+                            root.put("requests", requests)
+                            pendingExport = root.toString(2)
+                            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+                            exportLauncher.launch("fx-network-" + stamp + ".json")
+                        },
                         modifier = Modifier.weight(0.46f).fillMaxWidth()
                     )
                 }
@@ -276,6 +320,7 @@ private fun DevToolsPanel(
     selected: String,
     onSelect: (String) -> Unit,
     onClear: () -> Unit,
+    onExport: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tabs = listOf("Console", "Network", "Elements", "Info")
@@ -295,6 +340,11 @@ private fun DevToolsPanel(
                 Text("$selected · ${filtered.size} entries", color = Color(0xFF71717A), fontSize = 9.sp)
             }
             Spacer(Modifier.weight(1f))
+            if (selected == "Network") {
+                TextButton(onClick = onExport, enabled = filtered.isNotEmpty()) {
+                    Text("EXPORT JSON", color = if (filtered.isNotEmpty()) Color(0xFF86EFAC) else Color(0xFF52525B), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             TextButton(onClick = onClear) {
                 Text("CLEAR", color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -378,7 +428,19 @@ private fun DevToolsPanel(
                             Text(event.time, color = Color(0xFF71717A), fontSize = 9.sp)
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text(event.message, color = Color(0xFFE4E4E7), fontSize = 11.sp, lineHeight = 15.sp)
+                        Text(
+                            if (event.type == "network") {
+                                try {
+                                    val item = JSONObject(event.message)
+                                    item.optString("method", "GET") + " " + item.optString("url") + "\n" +
+                                        (item.opt("status") ?: "—").toString() + " · " +
+                                        (item.opt("durationMs") ?: "—").toString() + " ms · " +
+                                        item.optString("type", "resource") + "\n" +
+                                        item.optString("contentType")
+                                } catch (_: Exception) { event.message }
+                            } else event.message,
+                            color = Color(0xFFE4E4E7), fontSize = 11.sp, lineHeight = 15.sp
+                        )
                     }
                 }
             }
