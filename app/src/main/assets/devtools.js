@@ -9,8 +9,11 @@
   const safeUrl = (value) => {
     try {
       const u = new URL(value, location.href);
-      // Query strings and fragments are intentionally omitted from exports.
-      return u.origin + u.pathname;
+      const params = [];
+      u.searchParams.forEach((v, k) => {
+        params.push(encodeURIComponent(k) + "=" + encodeURIComponent(SENSITIVE.test(k) ? "[REDACTED]" : v.slice(0, 500)));
+      });
+      return u.origin + u.pathname + (params.length ? "?" + params.join("&") : "");
     } catch (_) { return String(value || "").split(/[?#]/)[0].slice(0, 500); }
   };
   const cleanHeaders = (headers) => {
@@ -93,14 +96,23 @@
       return { captured: true, data: body.slice(0, 20000), format: "text" };
     } catch (_) { return { captured: false, reason: "request body unreadable" }; }
   };
+  const redactText = (value) => String(value)
+    .replace(/((?:access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|password|passwd|authorization|cookie|session|csrf|secret|proof|bsig)\\s*["']?\\s*[:=]\\s*["']?)[^"'\\s&,}]+/gi, "$1[REDACTED]")
+    .slice(0, 20000);
   const safeBody = async (response) => {
     const type = (response.headers.get("content-type") || "").toLowerCase();
-    if (!type.includes("json")) return { captured: false, reason: "non-json response" };
+    const textual = type.includes("json") || type.startsWith("text/") ||
+      type.includes("xml") || type.includes("javascript") || type.includes("graphql") || type.includes("svg");
+    if (!textual) return { captured: false, reason: "binary or non-text response omitted", mimeType: type };
     try {
       const text = await response.clone().text();
       if (text.length > MAX_BODY) return { captured: false, reason: "response exceeds 128 KB limit" };
-      return { captured: true, data: cleanValue(JSON.parse(text)) };
-    } catch (_) { return { captured: false, reason: "invalid or unreadable JSON" }; }
+      if (type.includes("json")) {
+        try { return { captured: true, format: "json", data: cleanValue(JSON.parse(text)) }; }
+        catch (_) { return { captured: true, format: "text", data: redactText(text) }; }
+      }
+      return { captured: true, format: "text", data: redactText(text) };
+    } catch (_) { return { captured: false, reason: "response body unreadable" }; }
   };
   const emitNetwork = (entry) => {
     try {
@@ -188,14 +200,17 @@
         } catch (_) {}
         const contentType = xhr.getResponseHeader("content-type") || "";
         let responseBody = { captured: false, reason: "non-json response" };
-        if (contentType.toLowerCase().includes("json")) {
+        const textual = /json|text\\/|xml|javascript|graphql|svg/i.test(contentType);
+        if (textual) {
           try {
             const raw = xhr.responseType === "json" ? xhr.response : xhr.responseText;
             const text = typeof raw === "string" ? raw : JSON.stringify(raw);
-            responseBody = text && text.length <= MAX_BODY
-              ? { captured: true, data: cleanValue(JSON.parse(text)) }
-              : { captured: false, reason: "response exceeds 128 KB limit or empty" };
-          } catch (_) { responseBody = { captured: false, reason: "invalid or unreadable JSON" }; }
+            if (!text || text.length > MAX_BODY) responseBody = { captured: false, reason: "response exceeds 128 KB limit or empty" };
+            else if (/json/i.test(contentType)) {
+              try { responseBody = { captured: true, format: "json", data: cleanValue(JSON.parse(text)) }; }
+              catch (_) { responseBody = { captured: true, format: "text", data: redactText(text) }; }
+            } else responseBody = { captured: true, format: "text", data: redactText(text) };
+          } catch (_) { responseBody = { captured: false, reason: "response body unreadable" }; }
         }
         emitNetwork({
           ...baseEntry(xhr.__fxMethod, xhr.__fxUrl, "xhr", started),
