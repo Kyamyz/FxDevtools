@@ -47,11 +47,13 @@ android {
 }
 
 // Optional build-time launcher icon.
-// Put a transparent PNG at branding/icon.png. If it is absent, the built-in
-// vector icon is retained. The generated resource is not committed.
+// Put a transparent PNG at branding/icon.png. If absent, use the built-in vector.
 tasks.register('prepareLauncherIcon') {
-    inputs.file(layout.projectDirectory.file('../branding/icon.png')).optional()
-    outputs.file(layout.projectDirectory.file('src/main/res/drawable-nodpi/ic_launcher_custom.png'))
+    inputs.files(layout.projectDirectory.file('../branding/icon.png'))
+    outputs.files(
+        layout.projectDirectory.file('src/main/res/drawable-nodpi/ic_launcher_custom.png'),
+        layout.projectDirectory.file('src/main/res/drawable/ic_launcher_custom.xml')
+    )
     doLast {
         def source = layout.projectDirectory.file('../branding/icon.png').asFile
         def pngTarget = layout.projectDirectory.file('src/main/res/drawable-nodpi/ic_launcher_custom.png').asFile
