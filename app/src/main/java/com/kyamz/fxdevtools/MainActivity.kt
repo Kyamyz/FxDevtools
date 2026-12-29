@@ -436,7 +436,13 @@ private fun DevToolsPanel(
                                         (item.opt("status") ?: "—").toString() + " · " +
                                         (item.opt("durationMs") ?: "—").toString() + " ms · " +
                                         item.optString("type", "resource") + "\n" +
-                                        item.optString("contentType")
+                                        item.optString("contentType") + "\\nRequest body: " +
+                                        try {
+                                            val body = item.optJSONObject("requestBody")
+                                            if (body == null) "not available"
+                                            else if (body.optBoolean("captured")) body.opt("data")?.toString()?.take(900) ?: "empty"
+                                            else body.optString("reason", "not captured")
+                                        } catch (_: Exception) { "not available" }
                                 } catch (_: Exception) { event.message }
                             } else event.message,
                             color = Color(0xFFE4E4E7), fontSize = 11.sp, lineHeight = 15.sp
