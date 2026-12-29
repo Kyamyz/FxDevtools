@@ -108,6 +108,11 @@ private fun FXBrowserApp() {
     var toolsOpen by remember { mutableStateOf(false) }
     var selectedTool by remember { mutableStateOf("Console") }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val addEvent: (String, String) -> Unit = { type, message ->
+        events.add(0, DevEvent(type, message))
+        while (events.size > 5000) events.removeAt(events.lastIndex)
+    }
+
     var pendingExport by remember { mutableStateOf("") }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -123,11 +128,6 @@ private fun FXBrowserApp() {
             }
         }
         pendingExport = ""
-    }
-
-    val addEvent: (String, String) -> Unit = { type, message ->
-        events.add(0, DevEvent(type, message))
-        while (events.size > 5000) events.removeAt(events.lastIndex)
     }
 
     fun navigate(raw: String) {
