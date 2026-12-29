@@ -224,6 +224,14 @@ private fun FXBrowserApp() {
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             addJavascriptInterface(FXDevToolsBridge(activity, addEvent), "FXDevToolsBridge")
+                            // Install before page scripts execute; onPageFinished is too late for APIs
+                            // that fire during initial document loading (for example /api/find).
+                            val earlyScript = ctx.assets.open("devtools.js").bufferedReader().use { it.readText() }
+                            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                                this,
+                                earlyScript,
+                                setOf("*")
+                            )
                             webChromeClient = object : WebChromeClient() {
                                 override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
                                     addEvent("console:" + message.messageLevel().name.lowercase(), message.message())
@@ -250,8 +258,7 @@ private fun FXBrowserApp() {
                                     loading = false
                                     pageUrl = url
                                     address = url
-                                    val script = ctx.assets.open("devtools.js").bufferedReader().use { it.readText() }
-                                    view.evaluateJavascript(script, null)
+                                    // Instrumentation is already installed at document start.
                                 }
 
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
