@@ -164,6 +164,42 @@
     };
   }
 
+  // Beacon requests are observable, but the Beacon API does not expose a response.
+  if (navigator.sendBeacon) {
+    const originalBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = function (url, data) {
+      let requestBody = { captured: false, reason: "unsupported beacon body" };
+      try {
+        if (data == null) requestBody = { captured: true, data: null, format: "empty" };
+        else if (typeof data === "string" && data.length <= MAX_BODY) {
+          try { requestBody = { captured: true, data: cleanValue(JSON.parse(data)), format: "json" }; }
+          catch (_) { requestBody = { captured: true, data: redactText(data), format: "text" }; }
+        } else if (typeof URLSearchParams !== "undefined" && data instanceof URLSearchParams) {
+          const values = {};
+          data.forEach((v, k) => { values[k] = SENSITIVE.test(k) ? "[REDACTED]" : v.slice(0, 20000); });
+          requestBody = { captured: true, data: values, format: "url-encoded" };
+        } else if (typeof Blob !== "undefined" && data instanceof Blob) {
+          requestBody = { captured: false, reason: "beacon blob body omitted", size: data.size, mimeType: data.type };
+        } else if (typeof FormData !== "undefined" && data instanceof FormData) {
+          const values = {};
+          for (const [k, v] of data.entries()) values[k] = SENSITIVE.test(k) ? "[REDACTED]" :
+            (typeof v === "string" ? v.slice(0, 20000) : { fileName: v.name || "blob", size: v.size || 0, mimeType: v.type || "" });
+          requestBody = { captured: true, data: values, format: "form-data" };
+        }
+      } catch (_) {}
+      const started = performance.now();
+      const accepted = originalBeacon(url, data);
+      emitNetwork({
+        ...baseEntry("POST", url, "beacon", started),
+        status: null,
+        accepted,
+        requestBody,
+        responseBody: { captured: false, reason: "sendBeacon does not expose the server response" }
+      });
+      return accepted;
+    };
+  }
+
   // XHR: retain page behavior and only capture JSON response bodies.
   const XHR = window.XMLHttpRequest;
   if (XHR && XHR.prototype) {
