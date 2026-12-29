@@ -97,7 +97,7 @@
     } catch (_) { return { captured: false, reason: "request body unreadable" }; }
   };
   const redactText = (value) => String(value)
-    .replace(/((?:access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|password|passwd|authorization|cookie|session|csrf|secret|proof|bsig)\\s*["']?\\s*[:=]\\s*["']?)[^"'\\s&,}]+/gi, "$1[REDACTED]")
+    .replace(/((?:access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|password|passwd|authorization|cookie|session|csrf|secret|proof|bsig)\s*["']?\s*[:=]\s*["']?)[^"'\s&,}]+/gi, "$1[REDACTED]")
     .slice(0, 20000);
   const safeBody = async (response) => {
     const type = (response.headers.get("content-type") || "").toLowerCase();
@@ -221,7 +221,7 @@
         } catch (_) {}
         const contentType = xhr.getResponseHeader("content-type") || "";
         let responseBody = { captured: false, reason: "non-json response" };
-        const textual = /json|text\\/|xml|javascript|graphql|svg/i.test(contentType);
+        const textual = /json|text|xml|javascript|graphql|svg/i.test(contentType);
         if (textual) {
           try {
             const raw = xhr.responseType === "json" ? xhr.response : xhr.responseText;
