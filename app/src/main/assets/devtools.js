@@ -39,6 +39,60 @@
     if (typeof value === "string") return value.slice(0, 20000);
     return value;
   };
+  const safeRequestBody = async (input, init) => {
+    try {
+      let body = init && Object.prototype.hasOwnProperty.call(init, "body") ? init.body : null;
+      let contentType = "";
+      try {
+        const headers = init && init.headers ? new Headers(init.headers) : (input instanceof Request ? input.headers : null);
+        contentType = headers ? (headers.get("content-type") || "").toLowerCase() : "";
+      } catch (_) {}
+      if (body == null && input instanceof Request) {
+        const clone = input.clone();
+        contentType = (clone.headers.get("content-type") || contentType).toLowerCase();
+        body = await clone.text();
+      }
+      if (body == null) return { captured: true, data: null, format: "empty" };
+      if (typeof FormData !== "undefined" && body instanceof FormData) {
+        const data = {};
+        for (const [key, value] of body.entries()) {
+          const safe = SENSITIVE.test(key) ? "[REDACTED]" :
+            (typeof value === "string" ? value.slice(0, 20000) : { fileName: value.name || "blob", mimeType: value.type || "", size: value.size || 0 });
+          if (Object.prototype.hasOwnProperty.call(data, key)) {
+            if (!Array.isArray(data[key])) data[key] = [data[key]];
+            data[key].push(safe);
+          } else data[key] = safe;
+        }
+        return { captured: true, data, format: "form-data" };
+      }
+      if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) {
+        const data = {};
+        body.forEach((value, key) => { data[key] = SENSITIVE.test(key) ? "[REDACTED]" : value.slice(0, 20000); });
+        return { captured: true, data, format: "url-encoded" };
+      }
+      if (typeof Blob !== "undefined" && body instanceof Blob) {
+        if (body.size > MAX_BODY) return { captured: false, reason: "request exceeds 128 KB limit" };
+        if (contentType.includes("json") || contentType.startsWith("text/") || contentType.includes("x-www-form-urlencoded")) {
+          body = await body.text();
+        } else return { captured: false, reason: "binary request body omitted", size: body.size, mimeType: body.type };
+      }
+      if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+        return { captured: false, reason: "binary request body omitted" };
+      }
+      if (typeof body !== "string") return { captured: false, reason: "unsupported request body type" };
+      if (body.length > MAX_BODY) return { captured: false, reason: "request exceeds 128 KB limit" };
+      if (contentType.includes("json")) {
+        try { return { captured: true, data: cleanValue(JSON.parse(body)), format: "json" }; }
+        catch (_) { return { captured: true, data: body.slice(0, 20000), format: "text" }; }
+      }
+      if (contentType.includes("x-www-form-urlencoded")) {
+        const data = {};
+        new URLSearchParams(body).forEach((value, key) => { data[key] = SENSITIVE.test(key) ? "[REDACTED]" : value.slice(0, 20000); });
+        return { captured: true, data, format: "url-encoded" };
+      }
+      return { captured: true, data: body.slice(0, 20000), format: "text" };
+    } catch (_) { return { captured: false, reason: "request body unreadable" }; }
+  };
   const safeBody = async (response) => {
     const type = (response.headers.get("content-type") || "").toLowerCase();
     if (!type.includes("json")) return { captured: false, reason: "non-json response" };
@@ -75,6 +129,7 @@
       const url = typeof input === "string" ? input : (input && input.url);
       const started = performance.now();
       const requestHeaders = cleanHeaders(init.headers || (input && input.headers));
+      const requestBody = await safeRequestBody(input, init);
       try {
         const response = await originalFetch.apply(this, args);
         const entry = {
@@ -83,6 +138,7 @@
           statusText: response.statusText,
           ok: response.ok,
           requestHeaders,
+          requestBody,
           responseHeaders: cleanHeaders(response.headers),
           contentType: response.headers.get("content-type") || "",
           responseBody: await safeBody(response)
@@ -90,7 +146,7 @@
         emitNetwork(entry);
         return response;
       } catch (error) {
-        emitNetwork({ ...baseEntry(method, url, "fetch", started), status: 0, error: String(error && error.message || error).slice(0, 500), requestHeaders });
+        emitNetwork({ ...baseEntry(method, url, "fetch", started), status: 0, error: String(error && error.message || error).slice(0, 500), requestHeaders, requestBody });
         throw error;
       }
     };
@@ -114,6 +170,11 @@
     };
     XHR.prototype.send = function (...args) {
       const xhr = this, started = performance.now();
+      const rawRequestBody = args[0];
+      const requestBody = rawRequestBody == null ? { captured: true, data: null, format: "empty" } :
+        (typeof rawRequestBody === "string" && rawRequestBody.length <= MAX_BODY
+          ? (() => { try { return { captured: true, data: cleanValue(JSON.parse(rawRequestBody)), format: "json" }; } catch (_) { return { captured: true, data: rawRequestBody.slice(0, 20000), format: "text" }; } })()
+          : { captured: false, reason: "binary, FormData, or oversized XHR body omitted" });
       xhr.addEventListener("loadend", () => {
         let responseHeaders = {};
         try {
@@ -142,6 +203,7 @@
           statusText: xhr.statusText,
           ok: xhr.status >= 200 && xhr.status < 400,
           requestHeaders: xhr.__fxHeaders || {},
+          requestBody,
           responseHeaders,
           contentType,
           responseBody
