@@ -4,7 +4,7 @@
 
   const bridge = window.FXDevToolsBridge;
   const MAX_BODY = 128 * 1024;
-  const SENSITIVE = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|client[_-]?secret|session|csrf|ssn)$/i;
+  const SENSITIVE = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|client[_-]?secret|session|csrf|ssn|proof|bsig|signature|nonce|device[_-]?id|did)$/i;
 
   const safeUrl = (value) => {
     try {
