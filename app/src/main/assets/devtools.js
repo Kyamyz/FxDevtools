@@ -183,10 +183,31 @@
     XHR.prototype.send = function (...args) {
       const xhr = this, started = performance.now();
       const rawRequestBody = args[0];
-      const requestBody = rawRequestBody == null ? { captured: true, data: null, format: "empty" } :
-        (typeof rawRequestBody === "string" && rawRequestBody.length <= MAX_BODY
-          ? (() => { try { return { captured: true, data: cleanValue(JSON.parse(rawRequestBody)), format: "json" }; } catch (_) { return { captured: true, data: rawRequestBody.slice(0, 20000), format: "text" }; } })()
-          : { captured: false, reason: "binary, FormData, or oversized XHR body omitted" });
+      const requestBody = (() => {
+        if (rawRequestBody == null) return { captured: true, data: null, format: "empty" };
+        if (typeof FormData !== "undefined" && rawRequestBody instanceof FormData) {
+          const data = {};
+          for (const [key, value] of rawRequestBody.entries()) {
+            const safe = SENSITIVE.test(key) ? "[REDACTED]" :
+              (typeof value === "string" ? value.slice(0, 20000) : { fileName: value.name || "blob", mimeType: value.type || "", size: value.size || 0 });
+            if (Object.prototype.hasOwnProperty.call(data, key)) {
+              if (!Array.isArray(data[key])) data[key] = [data[key]];
+              data[key].push(safe);
+            } else data[key] = safe;
+          }
+          return { captured: true, data, format: "form-data" };
+        }
+        if (typeof URLSearchParams !== "undefined" && rawRequestBody instanceof URLSearchParams) {
+          const data = {};
+          rawRequestBody.forEach((v, k) => { data[k] = SENSITIVE.test(k) ? "[REDACTED]" : v.slice(0, 20000); });
+          return { captured: true, data, format: "url-encoded" };
+        }
+        if (typeof rawRequestBody === "string" && rawRequestBody.length <= MAX_BODY) {
+          try { return { captured: true, data: cleanValue(JSON.parse(rawRequestBody)), format: "json" }; }
+          catch (_) { return { captured: true, data: redactText(rawRequestBody), format: "text" }; }
+        }
+        return { captured: false, reason: "binary or oversized XHR body omitted" };
+      })();
       xhr.addEventListener("loadend", () => {
         let responseHeaders = {};
         try {
