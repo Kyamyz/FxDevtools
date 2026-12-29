@@ -156,6 +156,7 @@
     const observer = new PerformanceObserver(list => {
       list.getEntries().forEach(entry => {
         if (entry.entryType !== "resource") return;
+        if (entry.initiatorType === "fetch" || entry.initiatorType === "xmlhttprequest") return;
         emitNetwork({
           method: "GET",
           url: safeUrl(entry.name),
